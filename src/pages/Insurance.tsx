@@ -12,7 +12,19 @@ import {
   normalizeConvenio,
   parseDate,
 } from '@/lib/dataProcessing';
+import { formatPercentage } from '@/lib/formatters';
 import { Users, Activity, TrendingUp } from 'lucide-react';
+import {
+  PieChart,
+  Pie,
+  Cell,
+  ResponsiveContainer,
+  Tooltip,
+  Legend,
+} from 'recharts';
+
+// Cores para o gráfico
+const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316'];
 
 const Insurance = () => {
   const [data, setData] = useState<PatientRecord[]>([]);
@@ -89,6 +101,29 @@ const Insurance = () => {
   const totalConvenios = Object.keys(convenioGroups).length;
   const totalPacientes = countUniquePatients(recordsWithConvenio);
 
+  // Dados para gráfico de pizza (Top 8 convênios)
+  const pieData = insuranceStats.slice(0, 8).map(stat => ({
+    name: stat.plan,
+    value: stat.totalAtendimentos,
+  }));
+
+  // Tooltip customizado
+  const CustomTooltip = ({ active, payload }: any) => {
+    if (active && payload && payload.length) {
+      const data = payload[0];
+      const percentage = totalAtendimentos > 0 ? (data.value / totalAtendimentos) * 100 : 0;
+      
+      return (
+        <div className="bg-white p-3 border border-gray-200 rounded shadow-lg">
+          <p className="font-semibold">{data.name}</p>
+          <p className="text-sm">Atendimentos: {data.value}</p>
+          <p className="text-sm">Percentual: {formatPercentage(percentage)}</p>
+        </div>
+      );
+    }
+    return null;
+  };
+
   return (
     <Layout>
       <div className="space-y-6">
@@ -159,6 +194,41 @@ const Insurance = () => {
           </Card>
         </div>
 
+        {/* Gráfico de Pizza */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Distribuição de Convênios (Top 8)</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {pieData.length > 0 ? (
+              <ResponsiveContainer width="100%" height={400}>
+                <PieChart>
+                  <Pie
+                    data={pieData}
+                    cx="50%"
+                    cy="50%"
+                    labelLine={false}
+                    label={({ name, percent }) => `${name}: ${formatPercentage(percent * 100)}`}
+                    outerRadius={120}
+                    fill="#8884d8"
+                    dataKey="value"
+                  >
+                    {pieData.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip content={<CustomTooltip />} />
+                  <Legend />
+                </PieChart>
+              </ResponsiveContainer>
+            ) : (
+              <p className="text-center text-muted-foreground py-8">
+                Nenhum convênio encontrado no período selecionado
+              </p>
+            )}
+          </CardContent>
+        </Card>
+
         {/* Lista de Convênios */}
         <Card>
           <CardHeader>
@@ -188,7 +258,7 @@ const Insurance = () => {
                         <p className="text-xs text-muted-foreground">Pacientes</p>
                       </div>
                       <Badge variant="secondary">
-                        {((stat.totalAtendimentos / totalAtendimentos) * 100).toFixed(1)}%
+                        {formatPercentage((stat.totalAtendimentos / totalAtendimentos) * 100)}
                       </Badge>
                     </div>
                   </div>

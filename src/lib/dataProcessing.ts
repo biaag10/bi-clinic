@@ -343,11 +343,22 @@ export function getAvailableYears(records: PatientRecord[]): number[] {
  * @returns Registros processados
  */
 export function processRecords(rawRecords: any[]): PatientRecord[] {
-  return rawRecords.map(raw => ({
+  return rawRecords.map(raw => {
+    // Processar idade: converter para número, garantindo que seja válido
+    let idade = 0;
+    const idadeRaw = raw.Idade || raw.idade;
+    if (idadeRaw !== null && idadeRaw !== undefined && idadeRaw !== '') {
+      const idadeNum = typeof idadeRaw === 'number' ? idadeRaw : parseFloat(String(idadeRaw));
+      if (!isNaN(idadeNum)) {
+        idade = Math.round(idadeNum);
+      }
+    }
+    
+    return {
     dia: raw.Dia || raw.dia,
     nome: normalizeName(raw.Nome || raw.nome),
     sexo: normalizeText(raw.Sexo || raw.sexo),
-    idade: raw.Idade || raw.idade,
+    idade: idade,
     dataDeNascimento: raw['Data de Nascimento'] || raw.dataDeNascimento,
     convenio: normalizeConvenio(raw['Convênio'] || raw.convenio),
     registro: raw.Registro || raw.registro,
@@ -359,5 +370,6 @@ export function processRecords(rawRecords: any[]): PatientRecord[] {
     sitio: normalizeText(raw['Sítio'] || raw.sitio),
     diagnosticoNefrologico: normalizeText(raw['Diagnóstico Nefrológico'] || raw.diagnosticoNefrologico),
     diagnosticoClinico: normalizeText(raw['Diagnóstico Clínico'] || raw.diagnosticoClinico),
-  }));
+  };
+  });
 }

@@ -1,9 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Layout } from '@/components/Layout';
 import { DateFilter } from '@/components/DateFilter';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { Search } from 'lucide-react';
 import { dataStore, PatientRecord } from '@/lib/dataStore';
 import {
   filterByDateRange,
@@ -13,12 +15,15 @@ import {
   normalizeConvenio,
   countUniquePatients,
 } from '@/lib/dataProcessing';
+import { calculateAverageAge } from '@/lib/statistics';
+import { formatNumber, formatAge } from '@/lib/formatters';
 
 const Patients = () => {
   const [data, setData] = useState<PatientRecord[]>([]);
   const [year, setYear] = useState<number | undefined>();
   const [month, setMonth] = useState<number | undefined>();
   const [week, setWeek] = useState<number | undefined>();
+  const [searchTerm, setSearchTerm] = useState<string>('');
 
   useEffect(() => {
     setData(dataStore.getData());
@@ -55,7 +60,7 @@ const Patients = () => {
     return {
       nome,
       sexo: latestRecord.sexo || 'N/A',
-      idade: latestRecord.idade || 'N/A',
+      idade: latestRecord.idade || 0,
       convenio: normalizeConvenio(latestRecord.convenio) || 'Sem convênio',
       diagnosticoNefrologico: latestRecord.diagnosticoNefrologico || 'N/A',
       registro: latestRecord.registro || 'N/A',
@@ -63,23 +68,36 @@ const Patients = () => {
     };
   }).sort((a, b) => a.nome.localeCompare(b.nome));
 
+  // Filtrar pacientes pela pesquisa
+  const filteredPatients = useMemo(() => {
+    if (!searchTerm.trim()) {
+      return uniqueActivePatients;
+    }
+
+    const searchLower = searchTerm.toLowerCase().trim();
+    
+    return uniqueActivePatients.filter(patient => {
+      return (
+        patient.nome.toLowerCase().includes(searchLower) ||
+        patient.convenio.toLowerCase().includes(searchLower) ||
+        patient.diagnosticoNefrologico.toLowerCase().includes(searchLower) ||
+        patient.registro.toLowerCase().includes(searchLower)
+      );
+    });
+  }, [uniqueActivePatients, searchTerm]);
+
   // Anos disponíveis
   const availableYears = getAvailableYears(data);
 
-  // Estatísticas
+  // Estatísticas (baseadas nos dados filtrados por data, não por pesquisa)
   const totalPacientes = uniqueActivePatients.length;
   const totalAtendimentos = activePatients.length;
   const mediaAtendimentos = totalPacientes > 0 
-    ? (totalAtendimentos / totalPacientes).toFixed(1) 
-    : '0';
+    ? (totalAtendimentos / totalPacientes)
+    : 0;
 
-  // Idade média
-  const ages = uniqueActivePatients
-    .map(p => typeof p.idade === 'number' ? p.idade : 0)
-    .filter(age => age > 0);
-  const averageAge = ages.length > 0
-    ? (ages.reduce((sum, age) => sum + age, 0) / ages.length).toFixed(1)
-    : '0';
+  // Idade média - usando a função correta de statistics.ts
+  const idadeMedia = calculateAverageAge(filteredData);
 
   return (
     <Layout>
@@ -140,7 +158,7 @@ const Patients = () => {
               <CardTitle className="text-sm font-medium">Média de Atendimentos</CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{mediaAtendimentos}</div>
+              <div className="text-2xl font-bold">{formatNumber(mediaAtendimentos)}</div>
               <p className="text-xs text-muted-foreground">
                 Por paciente
               </p>
@@ -152,51 +170,85 @@ const Patients = () => {
               <CardTitle className="text-sm font-medium">Idade Média</CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{averageAge}</div>
+              <div className="text-2xl font-bold">{formatAge(idadeMedia)}</div>
               <p className="text-xs text-muted-foreground">
-                Anos
+                Média de idade dos pacientes
               </p>
             </CardContent>
           </Card>
         </div>
 
-        {/* Tabela de Pacientes */}
+        {/* Tabela de Pacientes com Pesquisa */}
         <Card>
           <CardHeader>
-            <CardTitle>Lista de Pacientes</CardTitle>
+            <div className="flex items-center justify-between">
+              <CardTitle>Lista de Pacientes</CardTitle>
+              <div className="text-sm text-muted-foreground">
+                {filteredPatients.length} de {totalPacientes} pacientes
+              </div>
+            </div>
           </CardHeader>
           <CardContent>
-            {uniqueActivePatients.length > 0 ? (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Nome</TableHead>
-                    <TableHead>Sexo</TableHead>
-                    <TableHead>Idade</TableHead>
-                    <TableHead>Convênio</TableHead>
-                    <TableHead>Diagnóstico</TableHead>
-                    <TableHead className="text-right">Atendimentos</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {uniqueActivePatients.map((patient, index) => (
-                    <TableRow key={index}>
-                      <TableCell className="font-medium">{patient.nome}</TableCell>
-                      <TableCell>
-                        <Badge variant="outline">{patient.sexo}</Badge>
-                      </TableCell>
-                      <TableCell>{patient.idade}</TableCell>
-                      <TableCell>{patient.convenio}</TableCell>
-                      <TableCell>{patient.diagnosticoNefrologico}</TableCell>
-                      <TableCell className="text-right">{patient.totalAtendimentos}</TableCell>
+            {/* Campo de Pesquisa */}
+            <div className="mb-4">
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  type="text"
+                  placeholder="Pesquisar por nome, convênio, diagnóstico ou registro..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="pl-10"
+                />
+              </div>
+              {searchTerm && (
+                <p className="mt-2 text-sm text-muted-foreground">
+                  Mostrando {filteredPatients.length} resultado{filteredPatients.length !== 1 ? 's' : ''} para "{searchTerm}"
+                </p>
+              )}
+            </div>
+
+            {/* Tabela */}
+            {filteredPatients.length > 0 ? (
+              <div className="rounded-md border">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Nome</TableHead>
+                      <TableHead>Sexo</TableHead>
+                      <TableHead>Idade</TableHead>
+                      <TableHead>Convênio</TableHead>
+                      <TableHead>Diagnóstico</TableHead>
+                      <TableHead className="text-right">Atendimentos</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHeader>
+                  <TableBody>
+                    {filteredPatients.map((patient, index) => (
+                      <TableRow key={index}>
+                        <TableCell className="font-medium">{patient.nome}</TableCell>
+                        <TableCell>
+                          <Badge variant="outline">{patient.sexo}</Badge>
+                        </TableCell>
+                        <TableCell>{patient.idade > 0 ? patient.idade : 'N/A'}</TableCell>
+                        <TableCell>{patient.convenio}</TableCell>
+                        <TableCell className="max-w-xs truncate" title={patient.diagnosticoNefrologico}>
+                          {patient.diagnosticoNefrologico}
+                        </TableCell>
+                        <TableCell className="text-right">{patient.totalAtendimentos}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
             ) : (
-              <p className="text-center text-muted-foreground py-8">
-                Nenhum paciente encontrado no período selecionado
-              </p>
+              <div className="rounded-md border border-dashed p-8">
+                <p className="text-center text-muted-foreground">
+                  {searchTerm 
+                    ? `Nenhum paciente encontrado para "${searchTerm}"`
+                    : 'Nenhum paciente encontrado no período selecionado'
+                  }
+                </p>
+              </div>
             )}
           </CardContent>
         </Card>

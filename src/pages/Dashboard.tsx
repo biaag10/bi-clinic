@@ -3,7 +3,7 @@ import { Layout } from '@/components/Layout';
 import { MetricCard } from '@/components/MetricCard';
 import { DateFilter } from '@/components/DateFilter';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Users, Activity, TrendingUp, CreditCard } from 'lucide-react';
+import { Users, Activity, TrendingUp, CreditCard, Calendar } from 'lucide-react';
 import { dataStore, PatientRecord } from '@/lib/dataStore';
 import {
   filterByDateRange,
@@ -14,9 +14,27 @@ import {
   countUniqueConvenios,
   getAvailableYears,
   normalizeProcedure,
+  normalizeConvenio,
   isValidProcedure,
 } from '@/lib/dataProcessing';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { calculateAverageAge } from '@/lib/statistics';
+import { formatNumber, formatAge, formatPercentage } from '@/lib/formatters';
+import {
+  BarChart,
+  Bar,
+  PieChart,
+  Pie,
+  Cell,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+  ResponsiveContainer,
+} from 'recharts';
+
+// Cores para os gráficos
+const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316'];
 
 const Dashboard = () => {
   const [data, setData] = useState<PatientRecord[]>([]);
@@ -56,16 +74,16 @@ const Dashboard = () => {
   // Convênios Únicos
   const conveniosUnicos = countUniqueConvenios(filteredData);
 
+  // Idade Média
+  const idadeMedia = calculateAverageAge(filteredData);
+
   // ============================================================================
   // DISTRIBUIÇÃO DE PROCEDIMENTOS
   // ============================================================================
 
   const procedureCounts = filteredData.reduce((acc, record) => {
     const proc = normalizeProcedure(record.procedimento);
-    
-    // Separa procedimentos válidos de "sem procedimento"
     const displayName = isValidProcedure(record.procedimento) ? proc : 'Sem Procedimento';
-    
     acc[displayName] = (acc[displayName] || 0) + 1;
     return acc;
   }, {} as Record<string, number>);
@@ -76,6 +94,47 @@ const Dashboard = () => {
     .sort(([, a], [, b]) => b - a)
     .slice(0, 5)
     .map(([name, count]) => ({ name, count }));
+
+  // Dados para gráfico de pizza de procedimentos
+  const proceduresPieData = Object.entries(procedureCounts)
+    .filter(([name]) => name !== 'Sem Procedimento')
+    .sort(([, a], [, b]) => b - a)
+    .slice(0, 5)
+    .map(([name, value]) => ({ name, value }));
+
+  // ============================================================================
+  // DISTRIBUIÇÃO DE CONVÊNIOS
+  // ============================================================================
+
+  const convenioCounts = recordsWithConvenio.reduce((acc, record) => {
+    const convenio = normalizeConvenio(record.convenio);
+    acc[convenio] = (acc[convenio] || 0) + 1;
+    return acc;
+  }, {} as Record<string, number>);
+
+  // Top 5 convênios
+  const top5Convenios = Object.entries(convenioCounts)
+    .sort(([, a], [, b]) => b - a)
+    .slice(0, 5)
+    .map(([name, count]) => ({ name, count }));
+
+  // Dados para gráfico de pizza de convênios
+  const conveniosPieData = Object.entries(convenioCounts)
+    .sort(([, a], [, b]) => b - a)
+    .slice(0, 5)
+    .map(([name, value]) => ({ name, value }));
+
+  // ============================================================================
+  // DISTRIBUIÇÃO POR SEXO
+  // ============================================================================
+
+  const sexoCounts = filteredData.reduce((acc, record) => {
+    const sexo = record.sexo || 'Não informado';
+    acc[sexo] = (acc[sexo] || 0) + 1;
+    return acc;
+  }, {} as Record<string, number>);
+
+  const sexoPieData = Object.entries(sexoCounts).map(([name, value]) => ({ name, value }));
 
   // ============================================================================
   // PACIENTES ATIVOS
@@ -89,6 +148,24 @@ const Dashboard = () => {
   // ============================================================================
 
   const availableYears = getAvailableYears(data);
+
+  // Tooltip customizado com formatação brasileira
+  const CustomTooltip = ({ active, payload }: any) => {
+    if (active && payload && payload.length) {
+      const data = payload[0];
+      const total = totalAtendimentos;
+      const percentage = total > 0 ? (data.value / total) * 100 : 0;
+      
+      return (
+        <div className="bg-white p-3 border border-gray-200 rounded shadow-lg">
+          <p className="font-semibold">{data.name}</p>
+          <p className="text-sm">Quantidade: {data.value}</p>
+          <p className="text-sm">Percentual: {formatPercentage(percentage)}</p>
+        </div>
+      );
+    }
+    return null;
+  };
 
   return (
     <Layout>
@@ -119,7 +196,7 @@ const Dashboard = () => {
         </Card>
 
         {/* Métricas Principais */}
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
           <MetricCard
             title="Total de Atendimentos"
             value={totalAtendimentos}
@@ -137,6 +214,12 @@ const Dashboard = () => {
             value={conveniosUnicos}
             icon={CreditCard}
             description="Convênios diferentes"
+          />
+          <MetricCard
+            title="Idade Média"
+            value={formatAge(idadeMedia)}
+            icon={Calendar}
+            description="Média de idade dos pacientes"
           />
           <MetricCard
             title="Pacientes Ativos Hoje"
@@ -172,25 +255,158 @@ const Dashboard = () => {
           </CardContent>
         </Card>
 
-        {/* Gráfico de Procedimentos */}
+        {/* Gráficos de Procedimentos */}
+        <div className="grid gap-6 md:grid-cols-2">
+          {/* Gráfico de Barras - Procedimentos */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Top 5 Procedimentos</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {top5Procedures.length > 0 ? (
+                <ResponsiveContainer width="100%" height={300}>
+                  <BarChart data={top5Procedures}>
+                    <CartesianGrid strokeDasharray="3 3" />
+                    <XAxis dataKey="name" />
+                    <YAxis />
+                    <Tooltip content={<CustomTooltip />} />
+                    <Bar dataKey="count" fill="#3b82f6" />
+                  </BarChart>
+                </ResponsiveContainer>
+              ) : (
+                <p className="text-center text-muted-foreground py-8">
+                  Nenhum procedimento válido encontrado
+                </p>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Gráfico de Pizza - Procedimentos */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Distribuição de Procedimentos</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {proceduresPieData.length > 0 ? (
+                <ResponsiveContainer width="100%" height={300}>
+                  <PieChart>
+                    <Pie
+                      data={proceduresPieData}
+                      cx="50%"
+                      cy="50%"
+                      labelLine={false}
+                      label={({ name, percent }) => `${name}: ${formatPercentage(percent * 100)}`}
+                      outerRadius={80}
+                      fill="#8884d8"
+                      dataKey="value"
+                    >
+                      {proceduresPieData.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                      ))}
+                    </Pie>
+                    <Tooltip content={<CustomTooltip />} />
+                  </PieChart>
+                </ResponsiveContainer>
+              ) : (
+                <p className="text-center text-muted-foreground py-8">
+                  Nenhum procedimento válido encontrado
+                </p>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Gráficos de Convênios */}
+        <div className="grid gap-6 md:grid-cols-2">
+          {/* Gráfico de Barras - Convênios */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Top 5 Convênios</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {top5Convenios.length > 0 ? (
+                <ResponsiveContainer width="100%" height={300}>
+                  <BarChart data={top5Convenios}>
+                    <CartesianGrid strokeDasharray="3 3" />
+                    <XAxis dataKey="name" />
+                    <YAxis />
+                    <Tooltip content={<CustomTooltip />} />
+                    <Bar dataKey="count" fill="#10b981" />
+                  </BarChart>
+                </ResponsiveContainer>
+              ) : (
+                <p className="text-center text-muted-foreground py-8">
+                  Nenhum convênio encontrado
+                </p>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Gráfico de Pizza - Convênios */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Distribuição de Convênios</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {conveniosPieData.length > 0 ? (
+                <ResponsiveContainer width="100%" height={300}>
+                  <PieChart>
+                    <Pie
+                      data={conveniosPieData}
+                      cx="50%"
+                      cy="50%"
+                      labelLine={false}
+                      label={({ name, percent }) => `${name}: ${formatPercentage(percent * 100)}`}
+                      outerRadius={80}
+                      fill="#8884d8"
+                      dataKey="value"
+                    >
+                      {conveniosPieData.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                      ))}
+                    </Pie>
+                    <Tooltip content={<CustomTooltip />} />
+                  </PieChart>
+                </ResponsiveContainer>
+              ) : (
+                <p className="text-center text-muted-foreground py-8">
+                  Nenhum convênio encontrado
+                </p>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Gráfico de Pizza - Distribuição por Sexo */}
         <Card>
           <CardHeader>
-            <CardTitle>Top 5 Procedimentos</CardTitle>
+            <CardTitle>Distribuição por Sexo</CardTitle>
           </CardHeader>
           <CardContent>
-            {top5Procedures.length > 0 ? (
+            {sexoPieData.length > 0 ? (
               <ResponsiveContainer width="100%" height={300}>
-                <BarChart data={top5Procedures}>
-                  <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="name" />
-                  <YAxis />
-                  <Tooltip />
-                  <Bar dataKey="count" fill="#3b82f6" />
-                </BarChart>
+                <PieChart>
+                  <Pie
+                    data={sexoPieData}
+                    cx="50%"
+                    cy="50%"
+                    labelLine={false}
+                    label={({ name, percent }) => `${name}: ${formatPercentage(percent * 100)}`}
+                    outerRadius={100}
+                    fill="#8884d8"
+                    dataKey="value"
+                  >
+                    {sexoPieData.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip content={<CustomTooltip />} />
+                  <Legend />
+                </PieChart>
               </ResponsiveContainer>
             ) : (
               <p className="text-center text-muted-foreground py-8">
-                Nenhum procedimento válido encontrado no período selecionado
+                Nenhum dado de sexo encontrado
               </p>
             )}
           </CardContent>
